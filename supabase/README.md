@@ -16,3 +16,15 @@ supabase functions deploy create-staff --no-verify-jwt
 O próprio código da função valida o JWT e confirma que o solicitante possui perfil `tecnico` ativo. Técnicos e supervisores entram com e-mail e senha; apenas técnicos veem operações de alteração.
 
 Nunca coloque a chave `service_role` no GitHub Pages. A chave pública/publishable é a única apropriada para o navegador; a segurança é aplicada pelas políticas RLS.
+
+## Correção do cadastro técnico — 11/12/2026
+
+Republicar `supabase/functions/create-staff/index.ts` no projeto **LabInfo** (não no SIGLAB):
+
+```bash
+supabase functions deploy create-staff --project-ref jvoeaqiusjivyofbyzvi --no-verify-jwt
+```
+
+A função continua verificando a sessão e o perfil técnico ativo de quem cadastra. Quando o e-mail já tem uma conta Google, reutiliza essa identidade sem mudar a senha. O cadastro em `servers` é preservado; não desative a servidora para conceder acesso técnico. E-mail e SIAPE conflitantes são recusados. Perfis técnicos existentes podem ser atualizados ou reativados.
+
+Publicar somente o site no GitHub não atualiza essa função. Não é necessária migração SQL para esta correção. Depois da publicação, cadastre a pessoa em Técnicos com o mesmo e-mail e SIAPE do cadastro em Servidores. Se o cadastro de servidora já foi desativado, salve-o novamente em Servidores para reativá-lo.

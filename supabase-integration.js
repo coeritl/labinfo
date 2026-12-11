@@ -784,7 +784,7 @@
   $('#staffEmailForm').onsubmit=async e=>{e.preventDefault();const email=$('#staffNewEmail').value.trim().toLowerCase(),errorBox=$('#staffEmailError');errorBox.textContent='';setProcessing(true,'Atualizando usuário…');try{if(!/^[^\s@]+@ifms\.edu\.br$/i.test(email)){errorBox.textContent='Informe um e-mail institucional @ifms.edu.br.';return}const response=await sb.functions.invoke('create-staff',{body:{action:'update-email',user_id:$('#staffEmailUserId').value,email}});if(response.error||!response.data?.ok){let message=response.data?.error||response.error?.message||'Não foi possível alterar o e-mail.';try{const body=await response.error?.context?.json();message=body?.error||message}catch{}errorBox.textContent=message;return}closeStaffEmail();await loadAdmin();registration();toast('E-mail de login atualizado com sucesso.')}catch(error){errorBox.textContent=error?.message||'Não foi possível alterar o e-mail.'}finally{setProcessing(false)}};
   const originalRegistration=registration;registration=function(){originalRegistration();if(regType==='technicians')$('#registrationFields').insertAdjacentHTML('beforeend','<input name="staff_user_id" type="hidden"><label>Perfil<select name="role"><option value="tecnico">Técnico</option><option value="supervisor">Supervisor</option></select></label><div class="linked-notice"><strong>Acesso pelo Gmail institucional</strong><span>O usuário entrará exclusivamente com a conta @ifms.edu.br cadastrada.</span></div><button id="cancelStaffEdit" class="secondary cancel-staff-edit" type="button" hidden>Cancelar edição</button>');if(regType==='labs'){$('#registrationFields').insertAdjacentHTML('beforeend','<input name="lab_id" type="hidden"><label>Código do protocolo<input name="code" placeholder="Ex.: LAB05"></label><label>Quantidade de computadores<input name="computer_count" type="number" min="0" step="1" value="0" required></label><label>Sistema operacional<input name="operating_system" placeholder="Ex.: Windows 11 Pro / Ubuntu 24.04 (Dual Boot)" maxlength="80"></label><section class="lab-software-editor"><div class="lab-software-editor-head"><div><strong>Softwares instalados</strong><small>Uma linha por programa no formato Nome;Versão.</small></div><span id="labSoftwareStatus">0 software(s)</span></div><textarea id="labSoftwareInventory" name="software_inventory" rows="7" placeholder="LibreOffice;24.2&#10;Mozilla Firefox;128.0 ESR"></textarea><div class="lab-software-actions"><label class="secondary lab-software-file">Importar TXT/CSV<input id="labSoftwareFile" type="file" accept=".txt,.csv,text/plain,text/csv" hidden></label><button id="downloadLabSoftwareModel" class="secondary" type="button">Baixar modelo CSV</button></div><div id="labSoftwareErrors" class="lab-software-errors" hidden></div></section><label class="lab-reservation-option"><input name="reservation_enabled" type="checkbox" value="true"><span><strong>Disponível para reservas</strong><small>Exibir este laboratório na agenda e nos formulários públicos de reserva. Desmarcado, ele continuará disponível para chamados.</small></span></label><button id="cancelLabEdit" class="secondary cancel-lab-edit" type="button" hidden>Cancelar edição</button>');setupLabSoftwareEditor()}$('#registrationForm').onsubmit=saveRegistration};
   document.addEventListener('submit',event=>{if(event.target.matches('#registrationForm'))setProcessing(true,'Salvando cadastro…')});
-  document.addEventListener('click',event=>{if(event.target.closest('.delete-button'))setProcessing(true,'Desativando cadastro…');if(event.target.closest('#importServerCsv'))setProcessing(true,'Importando servidores…')});
+  document.addEventListener('click',event=>{if(event.target.closest('#importServerCsv'))setProcessing(true,'Importando servidores…')});
   document.addEventListener('submit',async event=>{
     if(!event.target.matches('#registrationForm')||regType!=='labs')return;
     event.preventDefault();event.stopImmediatePropagation();setProcessing(true,'Salvando laboratório…');
@@ -826,7 +826,7 @@
           try{const body=await response.error?.context?.json();if(body?.error)message=body.error}catch{}
           throw new Error(message);
         }
-        form.reset();await loadAdmin();registration();toast('Técnico '+entry.name.trim()+' cadastrado com sucesso.');
+        form.reset();await loadAdmin();registration();toast('Acesso técnico de '+entry.name.trim()+' salvo. O cadastro de servidor foi preservado.');
       }
     } catch(err){
       fail(err,'Não foi possível salvar os dados do técnico.');
@@ -887,11 +887,19 @@
     });
     const cancelStaffEdit=$('#cancelStaffEdit');if(cancelStaffEdit)cancelStaffEdit.onclick=()=>{registration();registry()};
     document.querySelectorAll('.edit-email-button').forEach(b=>b.onclick=()=>{const user=data.technicians.find(x=>x.id===b.dataset.id);if(!user)return;$('#staffEmailUserId').value=user.id;$('#staffNewEmail').value=user.email;$('#staffEmailIdentity').textContent=user.name+' • SIAPE '+user.siape;staffEmailModal.hidden=false;document.body.classList.add('modal-open');$('#staffNewEmail').focus()});
-    document.querySelectorAll('.delete-button').forEach(b=>b.onclick=async()=>{
+    document.querySelectorAll('#registryList .delete-button').forEach(b=>b.onclick=async event=>{
+      event.preventDefault();event.stopPropagation();
       const tables={teachers:'servers',technicians:'profiles',categories:'categories',labs:'labs'},table=tables[regType];
-      const {error}=await sb.from(table).update({active:false}).eq('id',b.dataset.id);
-      if(error)return fail(error);
-      await loadAdmin();registration();toast('Cadastro desativado.');
+      if(table==='profiles'&&b.dataset.id===state.profile?.id)return toast('Não é possível desativar o seu próprio acesso.');
+      b.disabled=true;setProcessing(true,'Desativando cadastro…');
+      try{
+        const {data:changed,error}=await sb.from(table).update({active:false}).eq('id',b.dataset.id).select('id').abortSignal(AbortSignal.timeout(20000));
+        if(error)throw error;
+        if(!changed?.length)throw new Error('Nenhum cadastro foi alterado. Confira sua permissão e atualize a página.');
+        const item=data[regType].find(item=>item.id===b.dataset.id);if(item)item.active=false;
+        registration();toast('Cadastro desativado.');
+      }catch(error){fail(error,'Não foi possível desativar o cadastro. Atualize a página e tente novamente.');}
+      finally{b.disabled=false;setProcessing(false)}
     });
   };
 

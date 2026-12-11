@@ -28,13 +28,38 @@ Deno.serve(async (req) => {
       if (profileEmailError) throw profileEmailError;
       return new Response(JSON.stringify({ok:true,email:newEmail}),{headers:{...cors,"Content-Type":"application/json"}});
     }
-    const {email,password,siape,full_name,role} = body;
+    const {password,role} = body;
+    const email = String(body.email || "").trim().toLowerCase();
+    const siape = String(body.siape || "").trim();
+    const full_name = String(body.full_name || "").trim();
     if (!email || !password || !siape || !full_name || !["tecnico","supervisor"].includes(role)) throw new Error("Dados inválidos");
-    const {data:created,error} = await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name,siape,role}});
-    if (error) throw error;
-    const {error:profileError} = await admin.from("profiles").insert({id:created.user.id,email,siape,full_name,role});
-    if (profileError) { await admin.auth.admin.deleteUser(created.user.id); throw profileError; }
-    return new Response(JSON.stringify({ok:true,id:created.user.id}),{headers:{...cors,"Content-Type":"application/json"}});
+    if (!/^[^\s@]+@ifms\.edu\.br$/i.test(email) || !/^\d{5,12}$/.test(siape)) throw new Error("Informe e-mail institucional e SIAPE válidos.");
+    // Valida a identidade antes de conceder um perfil à conta existente.
+    for (const table of ["servers", "profiles"]) {
+      for (const [field,value] of [["email",email],["siape",siape]]) {
+        const {data:owners,error:identityError} = await admin.from(table).select("email,siape").eq(field,value);
+        if (identityError) throw identityError;
+        if (owners?.some(owner => owner.email.toLowerCase() !== email || owner.siape !== siape)) throw new Error("O e-mail ou SIAPE já está vinculado a outra pessoa. Confira os dados do cadastro.");
+      }
+    }
+    let targetId: string | undefined;
+    let createdHere = false;
+    // Contas Google já existentes não devem ser recriadas nem ter a senha alterada.
+    for (let page = 1; ; page++) {
+      const {data:users,error:listError} = await admin.auth.admin.listUsers({page,perPage:1000});
+      if (listError) throw listError;
+      targetId = users.users.find(account => account.email?.toLowerCase() === email)?.id;
+      if (targetId || users.users.length < 1000) break;
+    }
+    if (!targetId) {
+      const {data:created,error} = await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name,siape}});
+      if (error) throw error;
+      targetId = created.user.id;
+      createdHere = true;
+    }
+    const {error:profileError} = await admin.from("profiles").upsert({id:targetId,email,siape,full_name,role,active:true},{onConflict:"id"});
+    if (profileError) { if (createdHere) await admin.auth.admin.deleteUser(targetId); throw profileError; }
+    return new Response(JSON.stringify({ok:true,id:targetId,reused:!createdHere}),{headers:{...cors,"Content-Type":"application/json"}});
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return new Response(JSON.stringify({ok:false,error:message}),{status:400,headers:{...cors,"Content-Type":"application/json"}});
